@@ -258,6 +258,184 @@ def write_catalog(arc_dir, diagrams, shots, reports, md_name, missing_refs):
     open(os.path.join(arc_dir, "产物对照表.md"), "w", encoding="utf-8").write("\n".join(lines) + "\n")
 
 
+# ---------- 图示内嵌 / 单文件化辅助（2026-12-05 新增，解决"面板内点链接打不开"） ----------
+# 背景：WorkBuddy 预览面板把每个文件单独挂在 http://127.0.0.1:<port>/static-html/<hash>/ 下，
+# 页面内的相对链接点过去会被判为"文件出错或已被删除"。所以索引页不能只放 <a href>，
+# 必须把图 iframe 内嵌；同时给每个 html 生成一份 Chart.js 内联的 _自包含 版本。
+CSS_DEFAULTS = {
+    "--font-sans": "'Microsoft YaHei','PingFang SC','Hiragino Sans GB',sans-serif",
+    "--font-mono": "'Consolas','Courier New',monospace",
+    "--color-text-primary": "#1f2328",
+    "--color-text-secondary": "#57606a",
+    "--color-text-tertiary": "#6e7781",
+    "--color-background-primary": "#ffffff",
+    "--color-background-secondary": "#f6f8fa",
+    "--color-border-primary": "rgba(31,35,40,0.45)",
+    "--color-border-secondary": "rgba(31,35,40,0.30)",
+    "--color-border-tertiary": "rgba(31,35,40,0.15)",
+    "--border-radius-sm": "5px",
+    "--border-radius-md": "8px",
+    "--border-radius-lg": "12px",
+}
+_ROOT_RE = re.compile(r":root\s*\{([^}]*)\}", re.S)
+_VARUSE_RE = re.compile(r"var\(\s*(--[A-Za-z0-9_-]+)")
+_SRCJS_RE = re.compile(r'<script[^>]*src="([^"]*)"[^>]*>\s*</script>', re.I)
+
+
+def fix_css_vars(text):
+    """补齐 html 里被引用却没定义的 CSS 变量（脱变量不彻底的遗留）。返回 (新文本, 补了哪些)"""
+    m = _ROOT_RE.search(text)
+    used = set(_VARUSE_RE.findall(text))
+    if not m:
+        # 没有 :root，就在 </style> 前插一段
+        missing = sorted(v for v in used if v in CSS_DEFAULTS)
+        if not missing:
+            return text, []
+        block = ":root{" + "".join("%s:%s;" % (k, CSS_DEFAULTS[k]) for k in missing) + "}"
+        return text.replace("</style>", block + "</style>", 1), missing
+    declared = dict((k.strip(), v.strip()) for k, v in
+                    re.findall(r"(--[A-Za-z0-9_-]+)\s*:\s*([^;]+);?", m.group(1)))
+    missing = sorted(v for v in used if v not in declared)
+    if not missing:
+        return text, []
+    merged = dict(declared)
+    for k in missing:
+        merged[k] = CSS_DEFAULTS.get(k, "#1f2328")
+    body = "".join("%s:%s;" % (k, v) for k, v in merged.items())
+    return text[:m.start(1)] + body + text[m.end(1):], missing
+
+
+def make_selfcontained(p, arc_dir):
+    """为单个 html 生成 *_自包含.html：把本地 chart*.js 内联进去，零外部依赖。
+    返回新文件路径；不需要或失败返回 None。"""
+    stem0 = os.path.splitext(os.path.basename(p))[0]
+    if stem0.endswith("_自包含"):      # 幂等：别生成 _自包含_自包含
+        return None
+    try:
+        text = open(p, encoding="utf-8", errors="replace").read()
+    except Exception:
+        return None
+    changed = False
+    for src in _SRCJS_RE.findall(text):
+        if "chart" not in src.lower():
+            continue
+        target = os.path.normpath(os.path.join(os.path.dirname(p), src))
+        if not os.path.isfile(target):
+            continue
+        js = open(target, encoding="utf-8", errors="replace").read()
+        if "</script" in js.lower():
+            continue
+        text = text.replace('<script src="%s"></script>' % src, "<script>" + js + "</script>")
+        changed = True
+    text, _ = fix_css_vars(text)       # 自包含版也补一遍，防止原文件漏改
+    stem, ext = os.path.splitext(os.path.basename(p))
+    out = os.path.join(os.path.dirname(p), stem + "_自包含" + ext)
+    open(out, "w", encoding="utf-8").write(text)
+    return out
+
+
+def fig_embed(p, arc_dir, height=620):
+    """把一个图示文件变成内嵌块 + 文件名脚注。html/svg 用 iframe，位图用 img。"""
+    rel = os.path.relpath(p, arc_dir).replace("\\", "/")
+    rel = html.escape(rel, quote=True)
+    cap = html.escape(os.path.basename(p))
+    ext = os.path.splitext(p)[1].lower()
+    if ext in (".png", ".jpg", ".jpeg", ".webp", ".gif"):
+        return ('<div class="fig"><img src="%s" alt="%s" '
+                'style="max-width:100%%;display:block;border:1px solid var(--line);border-radius:12px">'
+                '<p class="figcap">%s</p></div>') % (rel, cap, cap)
+    return ('<div class="fig"><iframe src="%s" height="%d" title="%s"></iframe>'
+            '<p class="figcap">%s</p></div>') % (rel, height, cap, cap)
+
+
+CHROME_CANDIDATES = [
+    r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+    r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+    r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+]
+
+
+def find_chrome():
+    for c in CHROME_CANDIDATES:
+        if os.path.isfile(c):
+            return c
+    return None
+
+
+def svg_to_png(svg_path):
+    """把 svg 渲染成 PNG 预览版（面板不支持直接预览 svg，会显示破图）。
+    用本机 Chrome/Edge headless 截图，零第三方依赖。返回 png 路径或 None。"""
+    chrome = find_chrome()
+    if not chrome:
+        return None
+    try:
+        src = open(svg_path, encoding="utf-8", errors="replace").read()
+    except Exception:
+        return None
+    m = re.search(r'viewBox="\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)', src)
+    vw, vh = (float(m.group(3)), float(m.group(4))) if m else (680.0, 330.0)
+    W = max(1200, int(vw * 2))
+    H = int(round(vh * W / vw))
+    wrap = pathlib_html_wrap(src, W)
+    tmp_html = svg_path + ".wrap.html"
+    out = os.path.splitext(svg_path)[0] + ".png"
+    try:
+        open(tmp_html, "w", encoding="utf-8").write(wrap)
+        cmd = [chrome, "--headless=new", "--disable-gpu", "--hide-scrollbars",
+               "--force-device-scale-factor=2",
+               "--screenshot=" + os.path.abspath(out),
+               "--window-size=%d,%d" % (W, H),
+               "file:///" + os.path.abspath(tmp_html).replace("\\", "/")]
+        subprocess.run(cmd, timeout=60, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return out if os.path.isfile(out) and os.path.getsize(out) > 1000 else None
+    except Exception:
+        return None
+    finally:
+        if os.path.isfile(tmp_html):
+            try:
+                os.remove(tmp_html)
+            except Exception:
+                pass
+
+
+def pathlib_html_wrap(svg_src, width):
+    return ('<!DOCTYPE html><html><head><meta charset="utf-8"><style>'
+            'html,body{margin:0;padding:0;background:#fff}'
+            '#b{width:%dpx;line-height:0;background:#fff}#b svg{display:block;width:%dpx;height:auto}'
+            '</style></head><body><div id="b">%s</div></body></html>') % (width, width, svg_src)
+
+
+def svg_overflow_check(svg_path):
+    """粗查 SVG 里是否有文字横坐标 + 估算宽度超过 viewBox 右边界（会静默被裁掉一截）。
+    中文按 1em/字、ASCII 按 0.55em/字估算，只报“明显超出”的。返回警告列表。"""
+    try:
+        src = open(svg_path, encoding="utf-8", errors="replace").read()
+    except Exception:
+        return []
+    m = re.search(r'viewBox="\s*[\d.]+[ ,]+[\d.]+[ ,]+([\d.]+)[ ,]+([\d.]+)', src)
+    if not m:
+        return []
+    vw = float(m.group(1))
+    warns = []
+    for tm in re.finditer(r'<text([^>]*)>(.*?)</text>', src, re.S):
+        attrs, body = tm.group(1), re.sub(r"<[^>]+>", "", tm.group(2)).strip()
+        if not body:
+            continue
+        xm = re.search(r'\bx="([\d.]+)"', attrs)
+        if not xm:
+            continue
+        x = float(xm.group(1))
+        fm = re.search(r'font-size="([\d.]+)"', attrs)
+        fs = float(fm.group(1)) if fm else 12.0
+        est = sum(fs if ord(ch) > 127 else fs * 0.55 for ch in body)
+        anchor = re.search(r'text-anchor="(\w+)"', attrs)
+        left = x - est if (anchor and anchor.group(1) == "end") else (x - est / 2 if (anchor and anchor.group(1) == "middle") else x)
+        if left + est > vw + 2:
+            warns.append("%s（估宽 %.0f，右缘 %.0f > 画布 %.0f）" % (body[:16], est, left + est, vw))
+    return warns
+
+
 # ---------- 主题索引 HTML ----------
 def write_index(arc_dir, date, topic, diagrams, shots, reports, md_name, rounds, missing_refs, source):
     def card(p, kind):
@@ -272,6 +450,11 @@ def write_index(arc_dir, date, topic, diagrams, shots, reports, md_name, rounds,
             rel, cls, badge, html.escape(title), html.escape(desc), sz)
 
     diagram_cards = "\n".join(card(p, os.path.splitext(p)[1].lstrip(".")) for p in diagrams)
+    # 内嵌区：直接看图，不依赖点击跳转（面板内点链接会失败）
+    embeds = "\n".join(fig_embed(p, arc_dir) for p in diagrams
+                       if os.path.splitext(p)[1].lower() in (".html", ".htm", ".svg", ".png", ".jpg", ".jpeg")
+                       and "_自包含" not in os.path.basename(p)
+                       and not p.lower().endswith(".bak"))
     report_cards = "\n".join(card(p, os.path.splitext(p)[1].lstrip(".")) for p in reports)
     shot_cards = "\n".join(card(p, "png") for p in shots)
     md_card = ""
@@ -285,6 +468,8 @@ def write_index(arc_dir, date, topic, diagrams, shots, reports, md_name, rounds,
         ndia=len(diagrams), nshot=len(shots), nrep=len(reports),
         missing=("正文里对附件的引用数为 %d" % missing_refs) if missing_refs is not None else "未能检查引用",
         arc=html.escape(arc_dir), src=html.escape(source),
+        diagram_embeds=embeds or "",
+        has_embeds="" if embeds else ' style="display:none"',
         diagram_cards=diagram_cards or "<p class='d'>无</p>",
         report_cards=report_cards or "<p class='d'>无（本包只有对话全文）</p>",
         shot_cards=shot_cards or "<p class='d'>无</p>",
@@ -315,6 +500,11 @@ background:var(--accent-soft);border:1px solid var(--line)}}
 .t{{font-size:15px;font-weight:600;margin:0 0 3px}}.d{{font-size:12.5px;color:var(--muted);margin:0}}
 .meta{{font-size:12px;color:var(--muted);font-family:ui-monospace,Consolas,monospace;white-space:nowrap}}
 footer{{margin-top:44px;padding-top:18px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}}
+.embeds{{margin:0 0 18px}}
+.fig{{margin:0 0 18px}}
+.fig iframe{{width:100%;border:1px solid var(--line);border-radius:12px;background:#fff;display:block}}
+.figcap{{font-size:11.5px;color:var(--muted);margin:6px 0 0;font-family:ui-monospace,Consolas,monospace;word-break:break-all}}
+.sub2{{font-size:12.5px;color:var(--muted);margin:0 0 10px}}
 </style></head><body><div class="wrap">
 <div class="eyebrow">产物档案 · 永久保留区</div>
 <h1>{date} {topic}</h1>
@@ -322,8 +512,13 @@ footer{{margin-top:44px;padding-top:18px;border-top:1px solid var(--line);font-s
 <div class="path">{arc}</div>
 <div class="note"><b>这个目录不在桌面、不在迁移包里，删包不影响它。</b><br>
 来源：{src}　｜　{missing}。<br>
-图表已改为本地 lib 引用，断网也能渲染；图片全部相对路径，整包搬机照样能点开。</div>
-<h2>图示 / 图表</h2><div class="grid">{diagram_cards}</div>
+<b>图已内嵌在下面，滚下去就能看，不用点任何链接</b>——WorkBuddy 预览面板不允许页内跳转，点条目会报“文件出错或已被删除”，那是面板的限制，不是文件坏了。<br>
+每个图示另有一份 <code>*_自包含.html</code>（Chart.js 已内联），零外部依赖，单独打开或换机器都不会白屏。</div>
+<h2>图示 / 图表（内嵌显示）</h2>
+<div class="embeds"{has_embeds}>{diagram_embeds}</div>
+<h2>图示 / 图表（文件列表）</h2>
+<p class="sub2">面板内点这些条目可能打不开；需要原文件时走资源管理器或浏览器。</p>
+<div class="grid">{diagram_cards}</div>
 <h2>报告 / 文档</h2><div class="grid">{report_cards}</div>
 <h2>对话原文</h2><div class="grid">{md_card}</div>
 <h2>截图附件</h2><div class="grid">{shot_cards}</div>
@@ -385,7 +580,9 @@ code{{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:var(
 </style></head><body><div class="wrap"><h1>产物档案 · 总索引</h1>
 <p class="sub">所有迁移会话的产出物，按主题归档 · 目前 {count} 个主题</p>
 <div class="rule"><b>规矩：桌面上的 <code>迁移包_*</code> 只是快递箱，东西都在这儿。</b><br>
-每导入一个包，就多一个主题文件夹，本页自动加一行。删包、清桌面、换电脑，都不影响这里。</div>
+每导入一个包，就多一个主题文件夹，本页自动加一行。删包、清桌面、换电脑，都不影响这里。<br>
+<b>面板内点卡片可能报“文件出错或已被删除”</b>——预览面板不允许页内跳转，文件是好的。每个主题的
+<code>打开我_产物索引.html</code> 已把图内嵌在页内，用它看图；或用资源管理器/浏览器打开本页。</div>
 <div class="grid">{cards}</div>
 <footer>归档根目录：<code>{root}</code>　｜　本页由 import_pack.py 自动重建，不要手改。</footer>
 </div></body></html>
@@ -486,6 +683,41 @@ def main():
         else:
             log("🔗 无外部依赖需要本地化")
 
+        # 3b) 图示加工：补 CSS 变量 + 生成 Chart.js 内联的 *_自包含.html
+        selfc, fixed_vars = [], 0
+        for p in list(diagrams):
+            if os.path.splitext(p)[1].lower() not in (".html", ".htm"):
+                continue
+            try:
+                txt = open(p, encoding="utf-8", errors="replace").read()
+            except Exception:
+                continue
+            new_txt, miss = fix_css_vars(txt)
+            if miss:
+                open(p, "w", encoding="utf-8").write(new_txt)
+                fixed_vars += 1
+            sc = make_selfcontained(p, arc_dir)
+            if sc:
+                selfc.append(sc)
+        if fixed_vars:
+            log("🎨 补齐 CSS 变量：%d 个图示（原来字体/文字色是失效的）" % fixed_vars)
+        if selfc:
+            diagrams.extend(selfc)
+            log("📦 单文件化：%d 份 *_自包含.html（Chart.js 内联，零外部依赖）" % len(selfc))
+
+        # 3c) SVG 另存 PNG 预览版（预览面板不认 svg，会显示破图占位）
+        pngs = []
+        for p in list(diagrams):
+            if p.lower().endswith(".svg") and not p.lower().endswith(".bak"):
+                for w in svg_overflow_check(p):
+                    log("⚠️ SVG 文字可能被裁：%s" % w)
+                png = svg_to_png(p)
+                if png:
+                    pngs.append(png)
+        if pngs:
+            diagrams.extend(pngs)
+            log("🖼 SVG 转 PNG：%d 张（面板不认 svg 直接预览）" % len(pngs))
+
         # 4) 绝对路径版 + 贴文分段
         abs_md, n_abs = (None, 0)
         segs = []
@@ -535,6 +767,8 @@ def main():
         log("   轮数 %d ｜ 图示 %d ｜ 报告 %d ｜ 截图 %d" % (rounds, len(diagrams), len(reports), len(shots)))
         log("   索引：%s" % os.path.join(arc_dir, "打开我_产物索引.html"))
         log("   总索引：%s" % os.path.join(archive_root, "总索引.html"))
+        if diagrams:
+            log("   🖼 索引页已内嵌图示，打开即看，不用点链接")
         if abs_md:
             log("   贴聊天流用：%s" % abs_md)
         if segs:

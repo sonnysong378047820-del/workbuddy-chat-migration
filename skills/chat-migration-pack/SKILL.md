@@ -247,7 +247,18 @@ curl -sS -L --max-time 60 -o 产物/lib/chart.umd.js \
 | 文件 | 内容 |
 |---|---|
 | `产物对照表.md` | 每个产物的文件名 ↔ 标题（取 html `<title>` 或 `<h1>`）↔ 大小；截图逐张说明 |
-| `打开我_产物索引.html` | 可点开的一页导航，相对链接，整包搬机照样能用 |
+| `打开我_产物索引.html` | **图示用 iframe 内嵌**（滚下去就能看）+ 文件列表兜底，整包搬机照样能用 |
+
+> ⚠️ **索引页不能只放 `<a href="相对路径">`（2026-12-05 实测）**：WorkBuddy 预览面板把每个文件单独挂在
+> `http://127.0.0.1:<port>/static-html/<hash>/` 下，页内相对链接点过去一律报"文件出错或已被删除"，
+> 用户会以为产物丢了。所以图示区必须 `<iframe src="相对路径">` 内嵌；
+> 另外给每份 html 再生成一份 `*_自包含.html`（Chart.js 等本地 lib 直接内联，零外部请求），
+> 断网、换机器、丢进任何浏览器都能开。导入端 `import_pack.py` 已按这个规则自动做。
+>
+> ⚠️ **`.svg` 要配一份同名 `.png`**：预览面板打开 svg 只显示灰底破图占位，用户以为文件坏了。
+> 出 SVG 图示时同时导出 PNG（Chrome headless 渲染即可），并在包内保留 svg 原件。
+> 还要查一遍排版：SVG 里文字若超出 `viewBox` 宽度，**会被静默裁掉右端**——
+> 2026-12-02 那个 PTC 对比图就踩了（`x=550`、19 字、右缘 778 > 680），钳掉半句话。
 
 **⑤ 收尾归档到永久区（不在包里）**
 
@@ -496,10 +507,10 @@ mv tmp_rn "中文新名"     # ASCII → 中文，必成功
 本 skill 在本机存在**多处副本**，会各自漂移，必须明确唯一基线：
 
 - **唯一基线**：`~/.workbuddy/skills/chat-migration-pack/SKILL.md`。任何修改只在这里做，其他位置都是只读副本。
-- 已知副本（**2026-09-30 全机重扫结果**，此前的"桌面展示副本"已不存在）：
+- 已知副本（**2026-12-05 重扫结果**，此前的"桌面展示副本"`Documents\GitHub\...` 已搬迁）：
   | 副本位置 | 版本状态 |
   |---|---|
-  | `Documents\GitHub\workbuddy-chat-migration\skills\chat-migration-pack\` | ✅ **2026-09-30 已同步至最新基线**（对外发布用，含 `scripts/` 两个脚本）。同步前的旧版（7918 B / 09-08）留存为同目录 `SKILL.md.bak`，该文件名已写入仓库 `.gitignore`，**不进公开仓库**——git 历史本身就是回滚手段 |
+  | `~/WorkBuddy/_gh/repo/skills/`（GitHub：`sonnysong378047820-del/workbuddy-chat-migration`） | ✅ **2026-12-05 已同步至 v1.3.0**（对外发布用，含两个 skill 的 `scripts/` 全套）。旧版按约定备份为 `SKILL.md.bak`（已写入仓库 `.gitignore`，**不进公开仓库**——git 历史本身就是回滚手段） |
   | 当日其它迁移包内嵌 `迁移包_*/skills/chat-migration-pack/` | 视建包时间而定，通常落后基线 1 代以上 |
   | 历史迁移包内嵌（08-03 / 08-04 / 09-08 / 09-11 / 09-14 / 09-15 / 09-16 / 09-23 / 09-24 / 09-29 …） | 一律为各自建包时的旧版 |
   - 判定方法（一条命令出全表）：`find ~ -maxdepth 6 -path "*chat-migration-pack*" -name "SKILL.md" -printf "%TY-%Tm-%Td %10s  %p\n" | sort -k3`，再对基线跑 `md5sum` 比对。
