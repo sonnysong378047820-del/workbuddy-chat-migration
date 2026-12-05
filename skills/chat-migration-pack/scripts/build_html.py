@@ -398,7 +398,9 @@ def render_blocks(blocks):
 
 # ------------------------------------------------------------------ 目录
 TURN_RE = re.compile(r'^第\s*(\d+)\s*轮$')
-WHO_RE = re.compile(r'^(?:👤|🧑)\s*我（(.*?)）$')
+# 除了「👤 我」，还要吃到子 Agent 回执 / 系统回执的标题，否则侧栏时间会被吞掉
+WHO_RE = re.compile(r'^(?:👤|🧑|🧑‍💻|⚙️|⚙|📥)[^\n]*?（(.*?)）$')
+AGENT_WHO = ('🧑‍💻', '📥', '子 Agent', '子Agent')
 
 
 def build_toc(blocks):
@@ -414,6 +416,7 @@ def build_toc(blocks):
             wm = WHO_RE.match(txt.strip())
             if wm:
                 turns[-1]['time'] = wm.group(1)
+                turns[-1]['agent'] = any(k in txt for k in AGENT_WHO)
                 turns[-1]['pending'] = False
         elif kind == 'p' and False:
             pass
@@ -431,6 +434,10 @@ def build_toc(blocks):
             continue
         if kind == 'p' and 0 <= idx < len(turns) and not turns[idx]['preview'] and not in_answer:
             txt = ' '.join(payload)
+            mt = re.search(r'<teammate-message[^>]*?summary="([^"]*)"', txt)
+            if mt:                                            # 子 Agent 回执：摘要取 summary 属性，比标签头好读
+                turns[idx]['preview'] = '〔子Agent〕' + mt.group(1)[:38]
+                continue
             txt = re.sub(r'!\[[^\]]*\]\([^)]*\)', '', txt)
             txt = re.sub(r'@?"[A-Za-z]:[^"]*"', '', txt)      # @"E:\...\x.rar" 这类路径引用
             txt = re.sub(r'@image#\d+:[A-Za-z0-9_\-.()]+', '', txt)

@@ -91,6 +91,35 @@ def raw_text_of(content):
     return txt_of(content)
 
 
+TEAMMATE_RE = re.compile(r'<teammate-message\b([^>]*)>(.*?)</teammate-message>', re.S)
+
+
+def parse_speakers(body):
+    """判断这条 user 通道消息到底是谁说的。
+
+    WorkBuddy 派子 Agent 调研时，teammate 交回的报告是以 user 角色注入会话库的——
+    如果一律标成「我」，读的人会以为那是用户打的字。返回值：
+      ('user', [])          真·用户原话
+      ('agent', [ids...])   纯子 Agent 回执（id 为 teammate_id，system 已剔除）
+      ('system', [])        纯框架自动通知
+      ('mixed', [ids...])   子 Agent 回执里还夹着用户自己的话
+    """
+    blocks = TEAMMATE_RE.findall(body or '')
+    if not blocks:
+        return 'user', []
+    ids = []
+    for attrs, _ in blocks:
+        m = re.search(r'teammate_id="([^"]*)"', attrs)
+        ids.append(m.group(1) if m else 'unknown')
+    agents = [i for i in ids if i != 'system']
+    residue = TEAMMATE_RE.sub('', body or '')
+    residue = re.sub(r'<system-reminder.*?</system-reminder>', '', residue, flags=re.S)
+    residue = re.sub(r'\[Framework Auto-Notification\].*', '', residue, flags=re.S).strip()
+    if agents:
+        return ('mixed' if len(residue) > 20 else 'agent'), agents
+    return 'system', []
+
+
 def clean_user(t):
     """剥离系统注入块，只留用户原话。"""
     m = re.search(r'<user_query>(.*?)</user_query>', t, re.S)
@@ -188,7 +217,7 @@ def demote_nested(t):
     """助手回复里若整段引用了另一份「对话全文」，其 ## 第 N 轮 / ### 👤 会与本文结构撞车，
     降一级即可，不影响阅读。"""
     t = re.sub(r'(?m)^## (第 \d+ 轮)', r'### \1', t)
-    t = re.sub(r'(?m)^### (👤|🤖)', r'#### \1', t)
+    t = re.sub(r'(?m)^### (👤|🤖|🧑‍💻|⚙️)', r'#### \1', t)
     return t
 
 
@@ -228,13 +257,18 @@ def collect(src):
                 locals_ = sniff_local_images(full)
 
                 substantial = bool(body.strip()) or bool(blobs) or bool(locals_)
+                kind, speakers = ('user', []) if has_query else parse_speakers(body)
                 merge = (prev_role == 'user' and not has_query and cur is not None)
                 if merge:
                     if body.strip():
                         cur['u'] = (cur['u'] + '\n\n' + body).strip()
                     cur['files'] += sniff_paths(full)
+                    for sp in speakers:          # 同一轮里多个 teammate 回执 → 合并发言人
+                        if sp not in cur['speakers']:
+                            cur['speakers'].append(sp)
                 else:
-                    cur = {'n': len(turns) + 1, 'ut': when, 'u': body,
+                    cur = {'n': len(turns) + 1, 'ut': when, 'u': body, 'kind': kind,
+                           'speakers': list(speakers),
                            'imgs': [], 'files': sniff_paths(full), 'a': [], 'ai_imgs': []}
                     turns.append(cur)
 
@@ -375,6 +409,15 @@ def render(turns, src, out, out_dir, img_mode='rel'):
          '> **提取方式**：直接解析系统 JSONL 会话库，**文本字节级保真**（emoji / markdown / 链接原样保留）。',
          f'> **会话 ID**：{os.path.basename(src).replace(".jsonl", "")}',
          '',
+         '**发言人标记（重要）**：',
+         '',
+         '| 标记 | 含义 |',
+         '|---|---|',
+         '| 👤 我 | **你本人打的字**，只有这一类属于用户 |',
+         '| 🧑‍💻 子 Agent 回执 | WorkBuddy 派出去的子 Agent（teammate）交回的调研报告，被系统以 user 通道注入，**不是你说的** |',
+         '| ⚙️ 系统回执 | 框架自动通知（子 Agent 完成、被中断等），无正文 |',
+         '| 🤖 WorkBuddy | 主 Agent 的回复 |',
+         '',
          '**说明**：用户消息中的系统注入块已剥离，只保留用户实际说过的话；'
          '附图与随包文件已拷入 `附件/`，正文保留原始 `@image#N:文件名` 占位符并紧随其后插入预览。'
          + ('　⚠️ 本文件图片为**本机绝对路径**，可直接粘进聊天流显示；整包搬到别的机器后需重新生成。'
@@ -395,7 +438,26 @@ def render(turns, src, out, out_dir, img_mode='rel'):
     L += ['---', '']
 
     for t in turns:
-        L += [f'## 第 {t["n"]} 轮', '', f'### 👤 我（{t["ut"]}）', '']
+        kind = t.get('kind', 'user')
+        spk = [s for s in t.get('speakers', []) if s]
+        note = ''
+        if kind == 'agent' and spk:
+            head = (f'### 🧑‍💻 子 Agent 回执 · {spk[0]}（{t["ut"]}）' if len(spk) == 1
+                    else f'### 🧑‍💻 子 Agent 回执 ×{len(spk)} · {"、".join(spk)}（{t["ut"]}）')
+            note = ('> 这条**不是你说的**——是 WorkBuddy 派出去的子 Agent `%s` 交回的调研报告，原文如下。' % spk[0]
+                    if len(spk) == 1 else
+                    '> 这 %d 条**不是你说的**——是 WorkBuddy 派出去的子 Agent（`%s`）交回的调研报告，原文如下。'
+                    % (len(spk), '、'.join(spk)))
+        elif kind in ('agent', 'system'):
+            head = f'### ⚙️ 系统回执（{t["ut"]}）'
+            note = '> 这是框架自动通知（子 Agent 完成/中断），不是你说的话。'
+        else:
+            head = f'### 👤 我（{t["ut"]}）'
+            if spk:
+                note = '> ⚠️ 本轮除你的话之外，还夹带了子 Agent（`%s`）的回执，已附在后文，注意区分。' % '、'.join(spk)
+        L += [f'## 第 {t["n"]} 轮', '', head, '']
+        if note:
+            L += [note, '']
         u = t['u']
         if not u.strip() and t['imgs']:
             u = '（无文字，见图片）'
@@ -432,7 +494,7 @@ def render(turns, src, out, out_dir, img_mode='rel'):
                     L.append(f'> `{nm}` · {f["note"]} · 原路径 `{f["src"]}`')
             L.append('')
 
-        L += ['### 🤖 助手', '']
+        L += ['### 🤖 WorkBuddy（主 Agent）', '']
         L += [x for a in t['a'] for x in (a, '')] or ['（本轮无文字回复）', '']
         L += ['---', '']
 

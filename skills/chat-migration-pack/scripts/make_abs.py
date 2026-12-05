@@ -63,6 +63,18 @@ def main():
     text = re.sub(r'\[([^\]]+)\]\(([^)\s]+\.(?:png|jpg|jpeg|webp|gif|bmp|pdf|docx?|xlsx?|pptx?|mp4|rar|zip|7z))\)',
                   rep_link, text, flags=re.I)
 
+    # 说明段必须跟着改，否则接手方会以为还是相对路径，白折腾一遍（2026-12-05 实测踩坑）
+    text = text.replace(
+        '图片为相对路径，适合整包搬移；若要贴进聊天流让图片直接显示，改用 `--abs` 重新生成。',
+        '图片已是**本机绝对路径**，可直接贴进聊天流显示；整包搬到别的机器后需在该机重跑 `make_abs.py`。')
+    text = re.sub(
+        r'> ⚠️ \*\*给助手的指令（把本文贴进聊天窗口之前必读）\*\*.*?别用。\*\*正文一个字都不要改。\*\*',
+        '> ✅ **给助手的指令**：本文图片已是**本机绝对路径**，整篇直接贴进聊天窗口就能显示。\n>\n'
+        '> **正文一个字都不要改**。发言人标记：`👤 我` = 用户本人打的字，'
+        '`🧑‍💻 子 Agent 回执` = 子 Agent 交回的调研报告（**不是用户**），'
+        '`⚙️ 系统回执` = 框架自动通知，`🤖 WorkBuddy` = 主 Agent。',
+        text, flags=re.S)
+
     with open(out, 'w', encoding='utf-8', newline='\r\n') as f:
         f.write(text)
 
