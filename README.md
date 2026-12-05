@@ -4,7 +4,7 @@
 
 把 WorkBuddy 对话打包成「跨电脑迁移包」、并在另一台机器上**一键导入归档**的两个 Skill。适用于工作机 / 家用机之间手动同步对话，接着聊，同时把这次会话真正产出的东西（调研报告、图表、总结）留下来。
 
-当前版本 **v1.3.0**（`VERSION` 文件、[更新日志](./CHANGELOG.md)、git tag 三处保持一致）。
+当前版本 **v1.3.1**（`VERSION` 文件、[更新日志](./CHANGELOG.md)、git tag 三处保持一致；Release 由 tag 自动生成）。
 
 ---
 
@@ -243,8 +243,17 @@ python skills/chat-migration-pack/scripts/pick_package_dir.py --list     # 看�
 **只要 push 到 GitHub，就同步更新版本号，不许攒着。** 三步缺一不可：
 
 1. 改 `VERSION`（单行版本号）
-2. 在 `CHANGELOG.md` 顶部加一节（日期 + 分类：新增 / 修复 / 变更）
+2. 在 `CHANGELOG.md` 顶部加一节（日期 + 分类：新增 / 修复 / 变更），**标题必须是 `## vX.Y.Z` 开头**
 3. 打 annotated tag 并推送：`git tag -a vX.Y.Z -m "..." && git push origin vX.Y.Z`
+
+**推 tag 之后 Release 自动生成**，不用去网页点。仓库里的 `.github/workflows/release.yml` 会在检测到 `v*` 标签时：
+
+- 从 `CHANGELOG.md` 里抽出 `## vX.Y.Z` 到下一个 `## v` 之间的内容，作为 Release 说明
+- 用 runner 自带的 `gh release create --verify-tag` 建 Release，标题即版本号
+
+所以只有一条硬要求：**`CHANGELOG.md` 的版本标题必须写成 `## v1.3.1 — 2026-12-05` 这种格式**。写成别的样子，workflow 抽不到，Release 说明会退化成"详见 CHANGELOG.md"。
+
+> 已知边界：workflow 文件本身得先在默认分支上，之后推的 tag 才会触发。如果你在新建仓库的第一次发版就推 tag，记得先把 workflow 推上去。
 
 版本号怎么定（语义化版本）：
 

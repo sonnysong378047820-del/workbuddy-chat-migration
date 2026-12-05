@@ -1,0 +1,48 @@
+name: Release
+
+# 推 v* 标签即自动建 Release，说明内容取自 CHANGELOG.md 对应版本那一节。
+# 目的：让 tag 与 Release 永远同步，不靠人记得点网页。
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Extract release notes from CHANGELOG
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+          tag = os.environ["TAG"]
+          text = open("CHANGELOG.md", encoding="utf-8").read()
+          m = re.search(r"^##\s+" + re.escape(tag) + r"\b.*?$", text, re.M)
+          if not m:
+              body = "## %s\n\n详见 CHANGELOG.md。" % tag
+          else:
+              rest = text[m.end():]
+              nxt = re.search(r"^##\s+v", rest, re.M)
+              body = (rest[:nxt.start()] if nxt else rest).strip()
+          open("notes.md", "w", encoding="utf-8").write(body + "\n")
+          print("--- notes.md ---")
+          print(body)
+          PY
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file notes.md \
+            --verify-tag

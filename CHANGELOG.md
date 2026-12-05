@@ -5,6 +5,19 @@
 
 ---
 
+## v1.3.1 — 2026-12-05
+
+### 新增
+
+- **推 tag 自动建 Release**：`.github/workflows/release.yml` 在检测到 `v*` 标签时，从 `CHANGELOG.md` 抽出对应版本段落作为 Release 说明，用 runner 自带的 `gh release create --verify-tag` 建发布页。tag 与 Release 从此不会不同步，不依赖人记得点网页。
+- 不引入第三方 action（不用 `softprops/action-gh-release` 之类），只依赖 runner 预装的 `gh` 和 `python3`，少一层供应链依赖。
+
+### 变更
+
+- README「发版约定」补上自动 Release 的机制说明与唯一硬要求：`CHANGELOG.md` 版本标题必须写成 `## vX.Y.Z — 日期` 格式，否则抽不到、说明会退化成"详见 CHANGELOG.md"。
+
+---
+
 ## v1.3.0 — 2026-12-05
 
 ### 修复
