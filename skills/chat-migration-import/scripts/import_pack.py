@@ -223,7 +223,8 @@ def size_str(n):
 
 
 # ---------- 产物对照表.md ----------
-def write_catalog(arc_dir, diagrams, shots, reports, md_name, missing_refs):
+def write_catalog(arc_dir, diagrams, shots, reports, md_name, missing_refs, docs=None):
+    docs = docs or []
     lines = ["# 产物对照表", ""]
     lines.append("> 归档时自动生成。原包对话全文里对附件的引用数：**%s**。" % (missing_refs if missing_refs is not None else "未知"))
     if missing_refs == 0:
@@ -243,6 +244,13 @@ def write_catalog(arc_dir, diagrams, shots, reports, md_name, missing_refs):
             lines.append("| `%s` | %s |" % (os.path.relpath(p, arc_dir).replace("\\", "/"), size_str(os.path.getsize(p))))
     else:
         lines.append("（本包没有独立报告文件，内容都在对话全文里）")
+    lines += ["", "## 脚本 / 数据 / 其他产物", ""]
+    if docs:
+        lines += ["| 文件 | 大小 |", "|---|---|"]
+        for p in docs:
+            lines.append("| `%s` | %s |" % (os.path.relpath(p, arc_dir).replace("\\", "/"), size_str(os.path.getsize(p))))
+    else:
+        lines.append("（无）")
     lines += ["", "## 截图附件", ""]
     if shots:
         lines += ["| 文件 | 说明 |", "|---|---|"]
@@ -437,7 +445,8 @@ def svg_overflow_check(svg_path):
 
 
 # ---------- 主题索引 HTML ----------
-def write_index(arc_dir, date, topic, diagrams, shots, reports, md_name, rounds, missing_refs, source):
+def write_index(arc_dir, date, topic, diagrams, shots, reports, md_name, rounds, missing_refs, source, docs=None):
+    docs = docs or []
     def card(p, kind):
         rel = os.path.relpath(p, arc_dir).replace("\\", "/")
         title = html_title(p) if kind == "html" else os.path.basename(p)
@@ -456,6 +465,12 @@ def write_index(arc_dir, date, topic, diagrams, shots, reports, md_name, rounds,
                        and "_自包含" not in os.path.basename(p)
                        and not p.lower().endswith(".bak"))
     report_cards = "\n".join(card(p, os.path.splitext(p)[1].lstrip(".")) for p in reports)
+    doc_cards = "\n".join(card(p, os.path.splitext(p)[1].lstrip(".")) for p in docs)
+    doc_block = ""
+    if docs:
+        doc_block = ('<h2>脚本 / 数据 / 其他产物</h2>'
+                     '<p class="sub2">%d 份，可复现证据留档。</p>'
+                     '<div class="grid">%s</div>') % (len(docs), doc_cards)
     shot_cards = "\n".join(card(p, "png") for p in shots)
     md_card = ""
     if md_name:
@@ -472,6 +487,7 @@ def write_index(arc_dir, date, topic, diagrams, shots, reports, md_name, rounds,
         has_embeds="" if embeds else ' style="display:none"',
         diagram_cards=diagram_cards or "<p class='d'>无</p>",
         report_cards=report_cards or "<p class='d'>无（本包只有对话全文）</p>",
+        doc_block=doc_block,
         shot_cards=shot_cards or "<p class='d'>无</p>",
         md_card=md_card or "<p class='d'>无</p>")
     open(os.path.join(arc_dir, "打开我_产物索引.html"), "w", encoding="utf-8").write(html_doc)
@@ -519,7 +535,7 @@ footer{{margin-top:44px;padding-top:18px;border-top:1px solid var(--line);font-s
 <h2>图示 / 图表（文件列表）</h2>
 <p class="sub2">面板内点这些条目可能打不开；需要原文件时走资源管理器或浏览器。</p>
 <div class="grid">{diagram_cards}</div>
-<h2>报告 / 文档</h2><div class="grid">{report_cards}</div>
+<h2>报告 / 文档</h2><div class="grid">{report_cards}</div>{doc_block}
 <h2>对话原文</h2><div class="grid">{md_card}</div>
 <h2>截图附件</h2><div class="grid">{shot_cards}</div>
 <footer>归档根：<code style="background:var(--accent-soft);color:var(--accent);padding:1px 5px;border-radius:5px">{arc}</code><br>
@@ -656,13 +672,49 @@ def main():
                         diagrams.append(d)
                     else:
                         docs.append(d)
+        # 2b) 包内 产物/ 子目录（新版打包器把报告/脚本塞在子目录里，不扫就全丢）
+        prod_root = os.path.join(pack, "产物")
+        if os.path.isdir(prod_root):
+            for root, dirs, files in os.walk(prod_root):
+                rel = os.path.relpath(root, pack)
+                dst_dir = os.path.join(arc_dir, rel)
+                os.makedirs(dst_dir, exist_ok=True)
+                for f in files:
+                    if f.lower().endswith(".bak"):
+                        continue
+                    p = os.path.join(root, f)
+                    d = os.path.join(dst_dir, f)
+                    shutil.copy2(p, d); ensure_writable(d)
+                    ext = os.path.splitext(f)[1].lower()
+                    if ext in (".svg",):
+                        diagrams.append(d)
+                    elif ext in PRODUCT_EXT:
+                        reports.append(d)
+                    elif ext in IMAGE_EXT:
+                        shots.append(d)
+                    else:
+                        docs.append(d)
+
+        # 2c) memory/ —— 给目标机助手吸收的指令与日志，不进产物区但必须留档
+        mem_root = os.path.join(pack, "memory")
+        if os.path.isdir(mem_root):
+            dst_mem = os.path.join(arc_dir, "memory")
+            os.makedirs(dst_mem, exist_ok=True)
+            for root2, _d, files in os.walk(mem_root):
+                for f in files:
+                    if f.lower().endswith(".bak"):
+                        continue
+                    p = os.path.join(root2, f)
+                    d = os.path.join(dst_mem, os.path.basename(f))
+                    shutil.copy2(p, d); ensure_writable(d)
+
         # 包根散落的产物（报告 / 图示）
         for f in sorted(os.listdir(pack)):
             p = os.path.join(pack, f)
             if not os.path.isfile(p) or f.lower().endswith(".bak"):
                 continue
             ext = os.path.splitext(f)[1].lower()
-            if f in META_NAMES or (f.startswith("对话全文_")):
+            if f in META_NAMES or f.startswith("对话全文_") or f.startswith("打开我_产物索引"):
                 continue
             if ext in PRODUCT_EXT:
                 dst = os.path.join(arc_dir, f)
@@ -743,9 +795,9 @@ def main():
                                                           encoding="utf-8", errors="replace").read(), re.M))
 
         # 6) 对照表 + 主题索引
-        write_catalog(arc_dir, diagrams, shots, reports, md_name, missing_refs)
+        write_catalog(arc_dir, diagrams, shots, reports, md_name, missing_refs, docs)
         write_index(arc_dir, date, topic, diagrams, shots, reports, md_name, rounds,
-                    missing_refs, os.path.basename(src))
+                    missing_refs, os.path.basename(src), docs)
 
         # 7) 总索引
         tags = []
