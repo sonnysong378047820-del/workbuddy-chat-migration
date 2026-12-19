@@ -273,4 +273,4 @@ python skills/chat-migration-pack/scripts/pick_package_dir.py --list     # 看�
 
 ## License
 
-[MIT](./LICENSE)
+**保留所有权利（All rights reserved）** —— 个人学习与自用免费；未经作者事先书面授权，禁止商业使用、再分发、转卖及改名搬运。详见 [LICENSE](./LICENSE)。

@@ -1,21 +1,45 @@
-MIT License
+WorkBuddy Chat Migration Skill — 授权声明 / License
+Copyright (c) 2026 Sonny. All rights reserved. 保留所有权利。
 
-Copyright (c) 2026 Sonny
+本仓库及其全部内容（包括但不限于 SKILL.md、README.md、CHANGELOG.md、VERSION
+及 skills/ 目录下的全部脚本、文档与配置，以下统称"本作品"）受著作权法保护。
+除本声明明确允许的情形外，未经作者事先书面许可，任何人不得使用本作品。
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+一、允许（无需另行授权）
+1. 个人学习、研究与自用：可克隆本仓库、阅读源码，并在自己的设备上安装、
+   运行本作品。
+2. 在保留完整署名（作者 Sonny 及本仓库原始链接）且不修改内容的前提下，
+   可为介绍、评测、教学目的引用少量原文段落与截图。
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+二、禁止（未经作者事先书面授权）
+1. 商业使用：不得将本作品或其任何实质部分（包括全量复制、节选、改名、
+   换壳、翻译、拼装、套壳封装）用于任何收费或营利场景，包括但不限于：
+   - 上架到任何付费技能市场、应用商店、付费课程、付费社群、知识付费产品；
+   - 作为收费服务、咨询交付、代部署、SaaS 或订阅产品的一部分；
+   - 用于销售、捆绑销售或作为引流付费转化的一环。
+2. 再分发与转售：不得复制、发布、转让、出租、出售、许可本作品或其修改
+   版本；不得将本作品整包或改名后搬运、上传到其他平台、市场或仓库。
+3. 去除或篡改作者署名、版权声明、原始仓库链接。
+4. 使用本作品或其内容训练、蒸馏商业模型。
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+三、商业授权
+超出上述允许范围的商业授权（包括但不限于付费上架、企业内部分发、二次
+开发后商用），请事先联系作者取得书面许可，并另行约定授权范围与费用。
+
+四、免责声明
+本作品按"现状"（AS IS）提供，不附带任何明示或默示的担保，包括但不限于
+适销性、特定用途适用性与不侵权的担保。在任何情况下，作者均不对因使用
+或无法使用本作品而产生的任何直接、间接、偶然、特殊或后果性损失负责。
+
+---
+
+English summary (the Chinese text above prevails):
+
+All rights reserved. You may view, clone and use this work for personal,
+non-commercial purposes only, provided the author credit (Sonny) and the
+original repository link are kept intact. No commercial use, redistribution,
+republishing (including renaming, repackaging, excerpting or translating any
+substantial portion), resale, or commercial model training is permitted
+without the author's prior written permission. For commercial licensing,
+contact the author. THE WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND.
